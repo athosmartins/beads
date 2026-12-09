@@ -72,6 +72,12 @@ func LeaseJoin(tableRef string) string {
 // WHERE fragments.
 const QueryBatchSize = 200
 
+// TwoPhaseSearchMaxIDs bounds the two-phase search (issueops.runSearchQueryInTx,
+// db.runSearchQuery): up to this many matching IDs are hydrated through the
+// by-IDs form of SearchCountsSQL; a larger result keeps the predicate form,
+// where aggregating each table once is the cheaper plan.
+const TwoPhaseSearchMaxIDs = 2000
+
 // QualifyColumns prefixes every column in a comma-separated list (e.g.
 // IssueSelectColumns) with the given table qualifier such as "i.".
 func QualifyColumns(columns, prefix string) string {

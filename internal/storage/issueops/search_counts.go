@@ -120,10 +120,78 @@ func runFilterSearchQueryInTx(ctx context.Context, tx *sql.Tx, query string, fil
 	return runSearchQueryInTx(ctx, tx, tables, whereSQL, orderBy, limitSQL, args, includeWispReverseDeps, hydrationFor(filter))
 }
 
+// runSearchQueryInTx resolves the matching IDs first (filter, order and limit on
+// the main table only) and hydrates just those through the by-IDs form of the
+// counts query, in that order. The predicate form aggregates labels, comments
+// and dependencies over the WHOLE table before the join narrows them; on a store
+// where almost every row is closed history that costs ~4.5x per call (measured
+// on a copy of hq, 09/12: 5.5 -> 25.5 queries/s single, 14.6 -> 65 at 8 parallel).
+// More than sqlbuild.TwoPhaseSearchMaxIDs matches falls back to the predicate form.
+//
 //nolint:gosec // G201: SQL fragments are caller-built from hardcoded shapes
 func runSearchQueryInTx(ctx context.Context, tx *sql.Tx, tables FilterTables, whereSQL, orderBySQL, limitSQL string, args []interface{}, includeWispReverseDeps bool, hyd sqlbuild.CountsHydration) ([]*types.IssueWithCounts, error) {
-	searchSQL, _ := sqlbuild.SearchCountsSQL(tables, nil, whereSQL, orderBySQL, limitSQL, includeWispReverseDeps, hyd)
-	return scanCountsRowsInTx(ctx, tx, tables.Main, searchSQL, args)
+	idSQL := fmt.Sprintf("SELECT i.id FROM %s i %s %s %s", tables.Main, whereSQL, orderBySQL, limitSQL)
+	ids, err := querySearchIDsInTx(ctx, tx, tables.Main, idSQL, args)
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if len(ids) > sqlbuild.TwoPhaseSearchMaxIDs {
+		searchSQL, _ := sqlbuild.SearchCountsSQL(tables, nil, whereSQL, orderBySQL, limitSQL, includeWispReverseDeps, hyd)
+		return scanCountsRowsInTx(ctx, tx, tables.Main, searchSQL, args)
+	}
+	byID := make(map[string]*types.IssueWithCounts, len(ids))
+	for start := 0; start < len(ids); start += sqlbuild.QueryBatchSize {
+		end := start + sqlbuild.QueryBatchSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		countsSQL, idArgs := sqlbuild.SearchCountsSQL(tables, ids[start:end], "", "", "", includeWispReverseDeps, hyd)
+		rows, scanErr := scanCountsRowsInTx(ctx, tx, tables.Main, countsSQL, idArgs)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		for _, r := range rows {
+			if r != nil && r.Issue != nil {
+				byID[r.Issue.ID] = r
+			}
+		}
+	}
+	ordered := make([]*types.IssueWithCounts, 0, len(ids))
+	for _, id := range ids {
+		if r, ok := byID[id]; ok {
+			ordered = append(ordered, r)
+		}
+	}
+	return ordered, nil
+}
+
+// querySearchIDsInTx runs the ID phase of the two-phase search. A failed read
+// is an error, never an empty page.
+func querySearchIDsInTx(ctx context.Context, tx *sql.Tx, mainTable, query string, args []interface{}) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("search ids %s: %w", mainTable, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	seen := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("search ids %s: scan: %w", mainTable, err)
+		}
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("search ids %s: rows: %w", mainTable, err)
+	}
+	return ids, nil
 }
 
 // scanCountsRowsInTx runs a prebuilt counts mega-query and hydrates each row

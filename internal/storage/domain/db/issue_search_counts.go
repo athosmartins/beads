@@ -156,10 +156,55 @@ func (r *issueSQLRepositoryImpl) runFilterSearchQuery(ctx context.Context, query
 	return r.runSearchQuery(ctx, tables, whereSQL, orderBy, searchWindowForFilter(filter).sql, args, includeWispReverseDeps, hydrationFor(filter))
 }
 
+// runSearchQuery resolves the matching IDs first and hydrates only those through
+// the by-IDs form (fetchCountsByIDs), in that order — the predicate form
+// aggregates labels/comments/dependencies over the whole table before the join
+// narrows them (see issueops.runSearchQueryInTx for the measurement). More than
+// sqlbuild.TwoPhaseSearchMaxIDs matches keeps the predicate form.
+//
 //nolint:gosec // G201: SQL fragments are built from hardcoded table names and parameterized filters.
 func (r *issueSQLRepositoryImpl) runSearchQuery(ctx context.Context, tables filterTables, whereSQL, orderBySQL, limitSQL string, args []any, includeWispReverseDeps bool, hyd sqlbuild.CountsHydration) ([]*types.IssueWithCounts, error) {
-	searchSQL, _ := sqlbuild.SearchCountsSQL(tables, nil, whereSQL, orderBySQL, limitSQL, includeWispReverseDeps, hyd)
-	return r.scanCountsQuery(ctx, tables, searchSQL, args)
+	idSQL := fmt.Sprintf("SELECT i.id FROM %s i %s %s %s", tables.Main, whereSQL, orderBySQL, limitSQL)
+	rows, err := r.runner.QueryContext(ctx, idSQL, args...)
+	if err != nil {
+		return nil, fmt.Errorf("search ids %s: %w", tables.Main, err)
+	}
+	var ids []string
+	seen := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if scanErr := rows.Scan(&id); scanErr != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("search ids %s: scan: %w", tables.Main, scanErr)
+		}
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	rowsErr := rows.Err()
+	_ = rows.Close()
+	if rowsErr != nil {
+		return nil, fmt.Errorf("search ids %s: rows: %w", tables.Main, rowsErr)
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if len(ids) > sqlbuild.TwoPhaseSearchMaxIDs {
+		searchSQL, _ := sqlbuild.SearchCountsSQL(tables, nil, whereSQL, orderBySQL, limitSQL, includeWispReverseDeps, hyd)
+		return r.scanCountsQuery(ctx, tables, searchSQL, args)
+	}
+	byID, err := r.fetchCountsByIDs(ctx, ids, tables, includeWispReverseDeps, hyd)
+	if err != nil {
+		return nil, err
+	}
+	ordered := make([]*types.IssueWithCounts, 0, len(ids))
+	for _, id := range ids {
+		if iwc, ok := byID[id]; ok {
+			ordered = append(ordered, iwc)
+		}
+	}
+	return ordered, nil
 }
 
 // scanCountsQuery runs a prebuilt counts mega-query and hydrates each row,
