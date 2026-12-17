@@ -101,6 +101,9 @@ type IssueSQLRepository interface {
 	// of an id against a retaining delete of it. A retaining delete takes it
 	// before it deletes anything.
 	CoordinateCreates(ctx context.Context, ids []string) error
+	// CountForPrefix sizes the database for ComputeAdaptiveLength. It is a
+	// bounded read: past a fixed limit it reports an assumed large size, not an
+	// exact count (see issueops.CountIDsForLengthTx).
 	CountForPrefix(ctx context.Context, prefix string, opts IssueTableOpts) (int, error)
 	NextCounterID(ctx context.Context, prefix string) (int, error)
 	SearchAcrossIssuesAndWisps(ctx context.Context, query string, filter types.IssueFilter) (SearchPage, error)
