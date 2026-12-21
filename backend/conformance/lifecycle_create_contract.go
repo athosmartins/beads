@@ -348,7 +348,18 @@ func RunLifecycleCreateInheritsParentLabels(t *testing.T, ctx context.Context, f
 	t.Helper()
 
 	parent := fixture.IssuePrefix + "-lcc-inherit-parent"
-	seedLifecycleCreateIssue(t, ctx, fixture, lifecycleCreateIssue(parent, "lcc-shared", "lcc-from-parent"))
+	// The parent carries the cycle state of a gated bead: besides the two
+	// classification labels it holds the state of the process it went through. A child
+	// born under it is new work and must not inherit any of that state
+	// (ga-y5z6hzh: slices of closed parents were born gate:passed/story:done and
+	// the dispatcher skipped them in silence).
+	seedLifecycleCreateIssue(t, ctx, fixture, lifecycleCreateIssue(parent,
+		"lcc-shared", "lcc-from-parent",
+		"gate:passed", "story:done", "story:gate", "story:in-flight", "story:epic-split",
+		"gate-approved:0123456789abcdef0123456789abcdef01234567",
+		"exec:manual", "pilot:no-auto-dispatch", "pilot:reclaim-count:1",
+		"delivery:tested", "next-action:mayor", "refino-gate:reviewing",
+	))
 
 	inherited, err := fixture.Lifecycle.Create(ctx, publicops.CreateRequest{
 		Actor:                   "writer",
@@ -357,17 +368,22 @@ func RunLifecycleCreateInheritsParentLabels(t *testing.T, ctx context.Context, f
 		InheritLabelsFromParent: true,
 		Issue: &types.Issue{
 			Title: "inheriting child", Status: types.StatusOpen, Priority: 2,
-			IssueType: types.TypeTask, Labels: []string{"lcc-own", "lcc-shared"},
+			// gate:queued is the caller's own decision: only INHERITED state is
+			// dropped, a label named in the request is kept.
+			IssueType: types.TypeTask, Labels: []string{"lcc-own", "lcc-shared", "gate:queued"},
 		},
 	})
 	if err != nil {
 		t.Fatalf("Create inheriting child: %v", err)
 	}
 	// A label the child and the parent both carry is one label, not two: the
-	// set comparison is what says so.
-	assertLifecycleCreateLabels(t, "inheriting child result", inherited.Issue, "lcc-own", "lcc-shared", "lcc-from-parent")
+	// set comparison is what says so. It also says the parent's cycle state did
+	// not come along.
+	assertLifecycleCreateLabels(t, "inheriting child result", inherited.Issue,
+		"lcc-own", "lcc-shared", "gate:queued", "lcc-from-parent")
 	assertLifecycleCreateLabels(t, "inheriting child row",
-		lifecycleCreateRow(t, ctx, fixture, inherited.Issue.ID), "lcc-own", "lcc-shared", "lcc-from-parent")
+		lifecycleCreateRow(t, ctx, fixture, inherited.Issue.ID),
+		"lcc-own", "lcc-shared", "gate:queued", "lcc-from-parent")
 
 	// With inheritance off, the request's own labels are the whole set — the
 	// authoritative clause standing alone.
