@@ -856,7 +856,14 @@ func mergeCreateLabels(labels, inheritedLabels []string) []string {
 		seen[label] = struct{}{}
 		merged = append(merged, label)
 	}
+	// Only classification is inherited; the parent's gate/pilot/story/delivery
+	// state stays with the parent (types.IsInheritableLabel). Labels the caller
+	// named explicitly are merged above and never filtered. Every CLI front door
+	// (create, create --form, q, and the --dry-run previews) goes through here.
 	for _, label := range inheritedLabels {
+		if !types.IsInheritableLabel(label) {
+			continue
+		}
 		if _, ok := seen[label]; ok {
 			continue
 		}
