@@ -4,21 +4,22 @@ import (
 	"context"
 
 	"github.com/steveyegge/beads/internal/storage/sqlbuild"
-	"github.com/steveyegge/beads/internal/types"
 )
 
-// withSessionNameColumn returns tables with SessionNameColumn set when — and
-// only when — the filter looks up the session_name metadata key AND the
-// database in tx has the indexed column on tables.Main (ga-lb4cccm).
+// WithSessionNameColumn returns tables with SessionNameColumn set when — and
+// only when — fields (a filter's MetadataFields) looks up the session_name key
+// AND the database behind tx has the indexed column on tables.Main
+// (ga-lb4cccm). Every seam that compiles a metadata filter to SQL has to call it
+// with the tables it is about to hand to the builder: a seam that does not
+// returns the same rows, only by scanning all of them.
 //
 // The lookup is decided per call, never cached: SHOW COLUMNS costs ~2 ms
 // (INFORMATION_SCHEMA ~45 ms, measured on Dolt 2.3.1), it only runs for
 // session_name lookups that would otherwise scan every row for seconds, and a
 // cache would have to be invalidated by the very ops DDL that adds or drops the
-// column. The probe runs in the same transaction as the search, so both see the
-// same schema.
-func withSessionNameColumn(ctx context.Context, tx DBTX, filter types.IssueFilter, tables FilterTables) FilterTables {
-	if _, ok := filter.MetadataFields[sqlbuild.SessionNameMetadataKey]; !ok {
+// column.
+func WithSessionNameColumn(ctx context.Context, tx DBTX, fields map[string]string, tables FilterTables) FilterTables {
+	if _, ok := fields[sqlbuild.SessionNameMetadataKey]; !ok {
 		return tables
 	}
 	tables.SessionNameColumn = sessionNameColumnPresent(ctx, tx, tables.Main)

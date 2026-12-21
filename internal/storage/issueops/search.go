@@ -451,7 +451,7 @@ func searchTableInTxT[T any](ctx context.Context, tx DBTX, query string, filter 
 
 	// After the Pattern B branch on purpose: its id-only inner search comes
 	// back through here, so the schema probe runs once per table, not twice.
-	tables = withSessionNameColumn(ctx, tx, filter, tables)
+	tables = WithSessionNameColumn(ctx, tx, filter.MetadataFields, tables)
 	plan := sqlbuild.BuildLabelDrivenSearch(filter, tables)
 	whereClauses, args, err := BuildIssueFilterClauses(query, plan.Filter, tables)
 	if err != nil {

@@ -65,6 +65,7 @@ func buildReadyWorkPredicates(ctx context.Context, tx DBTX, filter types.WorkFil
 		}
 		inputs.ParentDescendantIDs = descendantIDs
 	}
+	tables = WithSessionNameColumn(ctx, tx, filter.MetadataFields, tables)
 	staleIDs, err := queryIDs(ctx, tx, sqlbuild.StaleBlockedIDsSQL(tables))
 	if err != nil {
 		return nil, fmt.Errorf("get ready work: stale blocked flags in %s: %w", tables.Main, err)
@@ -259,7 +260,8 @@ func staleBlockedWispSetInTx(ctx context.Context, tx DBTX) (map[string]bool, err
 
 func queryReadyWispIssueIDPage(ctx context.Context, tx DBTX, filter types.IssueFilter, excludeDeferred bool, orderBy sqlbuild.ReadyWorkOrder, limit, offset int) ([]string, error) {
 	plan := sqlbuild.BuildLabelDrivenSearch(filter, WispsFilterTables)
-	whereClauses, args, err := BuildIssueFilterClauses("", plan.Filter, WispsFilterTables)
+	tables := WithSessionNameColumn(ctx, tx, filter.MetadataFields, WispsFilterTables)
+	whereClauses, args, err := BuildIssueFilterClauses("", plan.Filter, tables)
 	if err != nil {
 		return nil, err
 	}

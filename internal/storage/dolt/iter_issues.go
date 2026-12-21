@@ -40,25 +40,26 @@ func (s *DoltStore) IterIssues(ctx context.Context, query string, filter types.I
 	if s.closed.Load() {
 		return nil, ErrStoreClosed
 	}
-	whereClauses, args, err := issueops.BuildIssueFilterClauses(query, filter, issueops.IssuesFilterTables)
-	if err != nil {
-		return nil, fmt.Errorf("iter issues: build filter: %w", err)
-	}
-	whereSQL := ""
-	if len(whereClauses) > 0 {
-		whereSQL = "WHERE " + strings.Join(whereClauses, " AND ")
-	}
-	limitSQL := ""
-	if filter.Limit > 0 {
-		limitSQL = fmt.Sprintf(" LIMIT %d", filter.Limit)
-	}
-
-	//nolint:gosec // G201: whereSQL contains column comparisons with ?, limitSQL is a safe integer
-	q := fmt.Sprintf(`SELECT %s FROM issues %s %s ORDER BY priority ASC, created_at DESC, id ASC%s`,
-		issueops.IssueSelectColumns, sqlbuild.LeaseJoin("issues"), whereSQL, limitSQL)
-
 	var issues []*types.Issue
 	txErr := s.withReadTx(ctx, func(tx *sql.Tx) error {
+		tables := issueops.WithSessionNameColumn(ctx, tx, filter.MetadataFields, issueops.IssuesFilterTables)
+		whereClauses, args, err := issueops.BuildIssueFilterClauses(query, filter, tables)
+		if err != nil {
+			return fmt.Errorf("build filter: %w", err)
+		}
+		whereSQL := ""
+		if len(whereClauses) > 0 {
+			whereSQL = "WHERE " + strings.Join(whereClauses, " AND ")
+		}
+		limitSQL := ""
+		if filter.Limit > 0 {
+			limitSQL = fmt.Sprintf(" LIMIT %d", filter.Limit)
+		}
+
+		//nolint:gosec // G201: whereSQL contains column comparisons with ?, limitSQL is a safe integer
+		q := fmt.Sprintf(`SELECT %s FROM issues %s %s ORDER BY priority ASC, created_at DESC, id ASC%s`,
+			issueops.IssueSelectColumns, sqlbuild.LeaseJoin("issues"), whereSQL, limitSQL)
+
 		rows, err := tx.QueryContext(ctx, q, args...)
 		if err != nil {
 			return fmt.Errorf("iter issues: query: %w", err)

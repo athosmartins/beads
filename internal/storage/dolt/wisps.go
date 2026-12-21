@@ -454,7 +454,8 @@ func (s *DoltStore) searchWisps(ctx context.Context, query string, filter types.
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	whereClauses, args, err := buildIssueFilterClauses(query, filter, wispsFilterTables)
+	tables := issueops.WithSessionNameColumn(ctx, s.db, filter.MetadataFields, wispsFilterTables)
+	whereClauses, args, err := buildIssueFilterClauses(query, filter, tables)
 	if err != nil {
 		return nil, err
 	}

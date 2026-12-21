@@ -720,6 +720,7 @@ func (t *doltTransaction) SearchIssues(ctx context.Context, query string, filter
 		tables = issueops.WispsFilterTables
 	}
 
+	tables = issueops.WithSessionNameColumn(ctx, t.txFor(tables.Main), filter.MetadataFields, tables)
 	whereClauses, args, err := issueops.BuildIssueFilterClauses(query, filter, tables)
 	if err != nil {
 		return nil, err

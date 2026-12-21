@@ -276,7 +276,7 @@ func BuildReadyWorkWhere(filter types.WorkFilter, tables FilterTables, in ReadyW
 	}
 
 	var err error
-	whereClauses, args, err = AppendMetadataClauses(whereClauses, args, filter.HasMetadataKey, filter.MetadataFields)
+	whereClauses, args, err = AppendMetadataClausesFor(whereClauses, args, filter.HasMetadataKey, filter.MetadataFields, tables.SessionNameColumn)
 	if err != nil {
 		return "", nil, err
 	}

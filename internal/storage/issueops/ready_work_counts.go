@@ -67,7 +67,7 @@ func getReadyWorkWithCountsInTx(ctx context.Context, tx DBTX, filter types.WorkF
 		return nil, 0, fmt.Errorf("get ready work with counts: %w", err)
 	}
 
-	issuePreds, err := buildReadyWorkPredicatesFrom(filter, IssuesFilterTables, probe.inputs)
+	issuePreds, err := buildReadyWorkPredicatesFrom(filter, WithSessionNameColumn(ctx, tx, filter.MetadataFields, IssuesFilterTables), probe.inputs)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -93,7 +93,7 @@ func getReadyWorkWithCountsInTx(ctx context.Context, tx DBTX, filter types.WorkF
 		return finish(out, issueTotal)
 	}
 
-	wispPreds, err := buildReadyWorkPredicatesFrom(filter, WispsFilterTables, probe.inputs)
+	wispPreds, err := buildReadyWorkPredicatesFrom(filter, WithSessionNameColumn(ctx, tx, filter.MetadataFields, WispsFilterTables), probe.inputs)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -311,7 +311,7 @@ func CountReadyWorkInTx(ctx context.Context, tx DBTX, filter types.WorkFilter) (
 		return 0, fmt.Errorf("count ready work: %w", err)
 	}
 
-	issuePreds, err := buildReadyWorkPredicatesFrom(countFilter, IssuesFilterTables, probe.inputs)
+	issuePreds, err := buildReadyWorkPredicatesFrom(countFilter, WithSessionNameColumn(ctx, tx, countFilter.MetadataFields, IssuesFilterTables), probe.inputs)
 	if err != nil {
 		return 0, err
 	}
@@ -326,7 +326,7 @@ func CountReadyWorkInTx(ctx context.Context, tx DBTX, filter types.WorkFilter) (
 		return issueCount, nil
 	}
 
-	wispPreds, err := buildReadyWorkPredicatesFrom(countFilter, WispsFilterTables, probe.inputs)
+	wispPreds, err := buildReadyWorkPredicatesFrom(countFilter, WithSessionNameColumn(ctx, tx, countFilter.MetadataFields, WispsFilterTables), probe.inputs)
 	if err != nil {
 		return 0, err
 	}
