@@ -65,6 +65,7 @@ func buildReadyWorkPredicates(ctx context.Context, tx DBTX, filter types.WorkFil
 		inputs.ParentDescendantIDs = descendantIDs
 	}
 
+	tables = WithSessionNameColumn(ctx, tx, filter.MetadataFields, tables)
 	whereSQL, whereArgs, err := sqlbuild.BuildReadyWorkWhere(filter, tables, inputs)
 	if err != nil {
 		return nil, err
@@ -226,7 +227,8 @@ func getReadyWispsInTx(ctx context.Context, tx DBTX, filter types.WorkFilter, de
 
 func queryReadyWispIssueIDPage(ctx context.Context, tx DBTX, filter types.IssueFilter, excludeDeferred bool, orderBy sqlbuild.ReadyWorkOrder, limit, offset int) ([]string, error) {
 	plan := sqlbuild.BuildLabelDrivenSearch(filter, WispsFilterTables)
-	whereClauses, args, err := BuildIssueFilterClauses("", plan.Filter, WispsFilterTables)
+	tables := WithSessionNameColumn(ctx, tx, filter.MetadataFields, WispsFilterTables)
+	whereClauses, args, err := BuildIssueFilterClauses("", plan.Filter, tables)
 	if err != nil {
 		return nil, err
 	}

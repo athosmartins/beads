@@ -75,11 +75,11 @@ func (r *issueSQLRepositoryImpl) searchUnion(ctx context.Context, query string, 
 	window := searchWindowForFilter(filter)
 	legWindow := legWindowSQL(outerOrderBy, window)
 
-	iSub, iArgs, err := r.buildUnionSubquery(query, filter, issuesFilterTables, "i", legWindow)
+	iSub, iArgs, err := r.buildUnionSubquery(query, filter, issueops.WithSessionNameColumn(ctx, r.runner, filter.MetadataFields, issuesFilterTables), "i", legWindow)
 	if err != nil {
 		return domain.SearchPage{}, fmt.Errorf("search union (issues): %w", err)
 	}
-	wSub, wArgs, err := r.buildUnionSubquery(query, filter, wispsFilterTables, "w", legWindow)
+	wSub, wArgs, err := r.buildUnionSubquery(query, filter, issueops.WithSessionNameColumn(ctx, r.runner, filter.MetadataFields, wispsFilterTables), "w", legWindow)
 	if err != nil {
 		return domain.SearchPage{}, fmt.Errorf("search union (wisps): %w", err)
 	}
@@ -228,6 +228,7 @@ func (r *issueSQLRepositoryImpl) fetchIssuesByIDs(ctx context.Context, ids []str
 }
 
 func (r *issueSQLRepositoryImpl) searchTable(ctx context.Context, query string, filter types.IssueFilter, tables filterTables) (domain.SearchPage, error) {
+	tables = issueops.WithSessionNameColumn(ctx, r.runner, filter.MetadataFields, tables)
 	plan := buildLabelDrivenSearch(filter, tables)
 	whereClauses, args, err := buildIssueFilterClauses(query, plan.Filter, tables)
 	if err != nil {
