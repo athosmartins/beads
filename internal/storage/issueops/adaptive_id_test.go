@@ -46,7 +46,7 @@ func mintWithMock(t *testing.T, table string, rows, topLevel int, config map[str
 
 	rec := &recordingTx{DBTX: db, issued: &issued}
 	id, err := GenerateIssueIDInTable(context.Background(), rec, table, "ga",
-		&types.Issue{Title: "t", CreatedAt: time.Unix(1, 0)}, "tester")
+		&types.Issue{Title: "t", CreatedAt: time.Unix(1, 0)}, "tester", nil)
 	if err != nil {
 		t.Fatalf("GenerateIssueIDInTable() error = %v\nissued: %q", err, issued)
 	}
