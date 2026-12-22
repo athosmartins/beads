@@ -396,15 +396,18 @@ func TestBuildReadyWorkWhereStatusFilter(t *testing.T) {
 		{
 			name:            "SingularStatusWinsOverStatuses",
 			filter:          types.WorkFilter{Status: "open", Statuses: []types.Status{"blocked", "pinned"}},
-			wantClause:      "(status = ? OR status IN (SELECT name FROM custom_statuses WHERE category = 'active'))",
+			wantClause:      "status = ?",
 			rejectClause:    "status IN (?",
 			wantLeadingArgs: []any{"open"},
 		},
 		{
-			name:            "OpenIncludesCustomActiveCategory",
+			// No subquery: Dolt drops the status index for "OR status IN
+			// (SELECT ...)" and scans the whole table, even when
+			// custom_statuses is empty.
+			name:            "OpenHasNoStatusSubquery",
 			filter:          types.WorkFilter{Status: types.StatusOpen},
-			wantClause:      "status IN (SELECT name FROM custom_statuses WHERE category = 'active')",
-			rejectClause:    "status IN ('open', 'in_progress')",
+			wantClause:      "status = ?",
+			rejectClause:    "custom_statuses",
 			wantLeadingArgs: []any{"open"},
 		},
 		{

@@ -250,7 +250,9 @@ func TestGetReadyWorkInTxOpenIncludesCustomActive(t *testing.T) {
 	_, mock, tx := beginMockTx(t)
 	mock.ExpectQuery(deferredParentProbeRegex("issues")).WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery(deferredParentProbeRegex("wisps")).WillReturnError(sql.ErrNoRows)
-	mock.ExpectQuery(`SELECT id FROM issues\s+WHERE \(status = \? OR status IN \(SELECT name FROM custom_statuses WHERE category = 'active'\)\)`).
+	mock.ExpectQuery(`^SELECT name FROM custom_statuses WHERE category = 'active' ORDER BY name$`).
+		WillReturnRows(sqlmock.NewRows([]string{"name"}).AddRow("triaged"))
+	mock.ExpectQuery(`SELECT id FROM issues\s+WHERE status IN \(\?,\?\)`).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectQuery(`SELECT 1 FROM wisps LIMIT 1`).WillReturnError(sql.ErrNoRows)
 

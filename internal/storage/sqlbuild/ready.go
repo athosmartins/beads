@@ -68,6 +68,13 @@ func BuildReadyWorkOrder(policy types.SortPolicy, createdCol, priorityCol string
 	}
 }
 
+// ActiveCustomStatusesSQL lists the category-active custom statuses, which
+// `bd ready` treats like open (GH#5831). Callers run it first and pass the
+// names in ReadyWorkWhereInputs: written as "OR status IN (SELECT ...)" inside
+// the ready WHERE, it stops dolt from using the status index, and every ready
+// statement reads the whole table even when there are no custom statuses.
+const ActiveCustomStatusesSQL = "SELECT name FROM custom_statuses WHERE category = 'active' ORDER BY name"
+
 // ReadyWorkWhereInputs carries the precomputed ID sets the ready-work WHERE
 // clause folds in. Computing them takes queries, which is execution-context
 // work each stack does its own way.
@@ -78,6 +85,9 @@ type ReadyWorkWhereInputs struct {
 	// ParentDescendantIDs are the transitive descendants of *filter.ParentID;
 	// consulted only when filter.ParentID != nil.
 	ParentDescendantIDs []string
+	// ActiveCustomStatuses are the names ActiveCustomStatusesSQL returns;
+	// consulted only when filter.Status is open.
+	ActiveCustomStatuses []string
 }
 
 // BuildReadyWorkWhere renders the full ready-work WHERE clause for one table
@@ -99,12 +109,13 @@ func BuildReadyWorkWhere(filter types.WorkFilter, tables FilterTables, in ReadyW
 		// eligible set: built-in open plus category-active custom statuses,
 		// matching the ready_issues view since migration 0025 (GH#5831).
 		// Any other singular status stays exact.
-		if filter.Status == types.StatusOpen {
-			statusClause = "(status = ? OR status IN (SELECT name FROM custom_statuses WHERE category = 'active'))"
-		} else {
-			statusClause = "status = ?"
-		}
+		statusClause = "status = ?"
 		args = append(args, string(filter.Status))
+		if filter.Status == types.StatusOpen && len(in.ActiveCustomStatuses) > 0 {
+			ph, customArgs := InPlaceholders(in.ActiveCustomStatuses)
+			statusClause = fmt.Sprintf("status IN (?,%s)", ph)
+			args = append(args, customArgs...)
+		}
 	case len(filter.Statuses) > 0:
 		ph, statusArgs := InPlaceholders(filter.Statuses)
 		statusClause = fmt.Sprintf("status IN (%s)", ph)
