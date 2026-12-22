@@ -144,6 +144,13 @@ func idBatchClauses(format string, ids []string) ([]string, []any) {
 	return clauses, args
 }
 
+// ActiveCustomStatusesSQL lists the category-active custom statuses, which
+// `bd ready` treats like open (GH#5831). Callers run it first and pass the
+// names in ReadyWorkWhereInputs: written as "OR status IN (SELECT ...)" inside
+// the ready WHERE, it stops dolt from using the status index, and every ready
+// statement reads the whole table even when there are no custom statuses.
+const ActiveCustomStatusesSQL = "SELECT name FROM custom_statuses WHERE category = 'active' ORDER BY name"
+
 // ReadyWorkWhereInputs carries the precomputed ID sets the ready-work WHERE
 // clause folds in. Computing them takes queries, which is execution-context
 // work each stack does its own way.
@@ -154,6 +161,9 @@ type ReadyWorkWhereInputs struct {
 	// ParentDescendantIDs are the transitive descendants of *filter.ParentID;
 	// consulted only when filter.ParentID != nil.
 	ParentDescendantIDs []string
+	// ActiveCustomStatuses are the names ActiveCustomStatusesSQL returns;
+	// consulted only when filter.Status is open.
+	ActiveCustomStatuses []string
 	// StaleBlockedIDs holds each family's rows whose is_blocked flag is stale
 	// (StaleBlockedIDsSQL over that family's tables), keyed by the family's
 	// main table; the flag does not hide them. It is keyed rather than shared
@@ -163,14 +173,18 @@ type ReadyWorkWhereInputs struct {
 }
 
 // readyStatusClause renders the ready-work status predicate and its args.
-func readyStatusClause(filter types.WorkFilter) (string, []any) {
+func readyStatusClause(filter types.WorkFilter, activeCustomStatuses []string) (string, []any) {
 	switch {
 	case filter.Status == types.StatusOpen:
 		// Singular StatusOpen is the `bd ready` pin and means the ready-
 		// eligible set: built-in open plus category-active custom statuses,
 		// matching the ready_issues view since migration 0025 (GH#5831).
 		// Any other singular status stays exact.
-		return "(status = ? OR status IN (SELECT name FROM custom_statuses WHERE category = 'active'))", []any{string(filter.Status)}
+		if len(activeCustomStatuses) == 0 {
+			return "status = ?", []any{string(filter.Status)}
+		}
+		ph, customArgs := InPlaceholders(activeCustomStatuses)
+		return fmt.Sprintf("status IN (?,%s)", ph), append([]any{string(filter.Status)}, customArgs...)
 	case filter.Status != "":
 		return "status = ?", []any{string(filter.Status)}
 	case len(filter.Statuses) > 0:
@@ -205,7 +219,7 @@ func readyParentClause(parentID string, tables FilterTables, descendantIDs []str
 // aliases are out of scope. See the SearchCountsSQL doc comment for why a
 // violation fails loud.
 func BuildReadyWorkWhere(filter types.WorkFilter, tables FilterTables, in ReadyWorkWhereInputs) (string, []any, error) {
-	statusClause, args := readyStatusClause(filter)
+	statusClause, args := readyStatusClause(filter, in.ActiveCustomStatuses)
 	blockedClause, blockedArgs := readyBlockedClause(in.StaleBlockedIDs[tables.Main])
 	args = append(args, blockedArgs...)
 	whereClauses := []string{

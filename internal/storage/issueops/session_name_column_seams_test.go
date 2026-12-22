@@ -124,8 +124,8 @@ func TestReadyCounts_SessionNameUsesIndexedColumn(t *testing.T) {
 	t.Parallel()
 	filter := types.WorkFilter{IncludeDeferred: true, MetadataFields: sessionNameFields()}
 	noFacts := func() *sqlmock.Rows {
-		return sqlmock.NewRows([]string{"wisps", "wispdeps", "stalei", "stalew", "collision"}).
-			AddRow(false, false, false, false, false)
+		return sqlmock.NewRows([]string{"wisps", "wispdeps", "stalei", "stalew"}).
+			AddRow(false, false, false, false)
 	}
 
 	t.Run("count", func(t *testing.T) {

@@ -52,17 +52,17 @@ func GetReadyWorkWithCountsInTx(ctx context.Context, tx DBTX, filter types.WorkF
 //
 // The two families are summed and their overlap (an ID ready as both an issue
 // and a wisp, which the merge dedupes wisp-wins) subtracted, exactly as
-// CountReadyWorkInTx does; the overlap statement runs only when the probe saw
-// an ID present in both tables.
+// CountReadyWorkInTx does; the overlap statement runs only when both families
+// have ready rows.
 func GetReadyWorkWithCountsAndTotalInTx(ctx context.Context, tx DBTX, filter types.WorkFilter) ([]*types.IssueWithCounts, int, error) {
 	return getReadyWorkWithCountsInTx(ctx, tx, filter, true)
 }
 
 func getReadyWorkWithCountsInTx(ctx context.Context, tx DBTX, filter types.WorkFilter, wantTotal bool) ([]*types.IssueWithCounts, int, error) {
-	// A capped page needs the collision fact to size the merged set; an
-	// unbounded one is its own total.
+	// A capped page needs family totals to size the merged set; an unbounded
+	// one is its own total.
 	sized := wantTotal && filter.Limit > 0
-	probe, err := probeReadyWorkInTx(ctx, tx, filter, sized)
+	probe, err := probeReadyWorkInTx(ctx, tx, filter)
 	if err != nil {
 		return nil, 0, fmt.Errorf("get ready work with counts: %w", err)
 	}
@@ -109,7 +109,7 @@ func getReadyWorkWithCountsInTx(ctx context.Context, tx DBTX, filter types.WorkF
 	}
 
 	total := issueTotal + wispTotal
-	if sized && probe.idCollision && issueTotal > 0 {
+	if sized && issueTotal > 0 {
 		overlap, err := countReadyOverlapInTx(ctx, tx, issuePreds, wispPreds)
 		if err != nil {
 			return nil, 0, fmt.Errorf("get ready work with counts: overlap: %w", err)
@@ -299,14 +299,14 @@ func queryReadyIDPageWithTotal(ctx context.Context, tx DBTX, query string, args 
 // Statement budget: the shared probe (one statement; plus one for the
 // deferred-parent children when a future-deferred parent exists), then both
 // family counts in ONE statement of scalar subqueries, then the overlap only
-// when the probe saw an ID present in both tables. `bd ready` itself sizes a
+// when both counts are above zero. `bd ready` itself sizes a
 // capped --json page in-band (GetReadyWorkWithCountsAndTotalInTx); this backs
 // the ReadyCounter role and the human-readable "Showing X of N".
 func CountReadyWorkInTx(ctx context.Context, tx DBTX, filter types.WorkFilter) (int, error) {
 	countFilter := filter
 	countFilter.Limit = 0
 
-	probe, err := probeReadyWorkInTx(ctx, tx, countFilter, true)
+	probe, err := probeReadyWorkInTx(ctx, tx, countFilter)
 	if err != nil {
 		return 0, fmt.Errorf("count ready work: %w", err)
 	}
@@ -346,7 +346,7 @@ func CountReadyWorkInTx(ctx context.Context, tx DBTX, filter types.WorkFilter) (
 		}
 		return issueCount, nil
 	}
-	if wispCount == 0 || issueCount == 0 || !probe.idCollision {
+	if wispCount == 0 || issueCount == 0 {
 		return issueCount + wispCount, nil
 	}
 

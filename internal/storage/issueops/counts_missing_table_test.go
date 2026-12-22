@@ -194,7 +194,7 @@ var countsEntryPoints = []countsEntryPoint{
 			// Both families are counted in one statement; when its wisp half
 			// names a table the database may lack, the issues count is taken
 			// on its own.
-			mock.ExpectQuery(readyProbeSQL).WillReturnRows(readyProbeRows(true, true, false, false, false))
+			mock.ExpectQuery(readyProbeSQL).WillReturnRows(readyProbeRows(true, true, false, false))
 			mock.ExpectQuery(`SELECT \(SELECT COUNT\(\*\) FROM issues .*\), \(SELECT COUNT\(\*\) FROM wisps`).WillReturnError(wispErr)
 			mock.ExpectQuery(`SELECT COUNT\(\*\) FROM issues`).WillReturnRows(scalarCountRows(1))
 		},

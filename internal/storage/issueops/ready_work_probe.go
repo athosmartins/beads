@@ -25,11 +25,6 @@ type readyWorkProbe struct {
 	// (optionalTableExistsInTx). The counts mega-query joins it, so the wisp
 	// family is only read when it does.
 	wispDepsExist bool
-	// idCollision: some ID exists in both issues and wisps. Only then can the
-	// two ready sets overlap, so only then does sizing the merged set need the
-	// overlap count. Probed only when the caller sizes the set; conservatively
-	// true whenever it was not probed exactly.
-	idCollision bool
 	// inputs are the ID sets the ready WHERE clause is rendered from
 	// (children of future-deferred parents, descendants of filter.ParentID,
 	// each family's stale-flagged rows), shared by both families. A family's
@@ -55,9 +50,10 @@ const futureDeferredPredicate = "defer_until IS NOT NULL AND defer_until > UTC_T
 // statements, tolerances and error classification these facts were always
 // resolved with.
 //
-// wantCollision asks for the issues/wisps ID-collision fact, which only a
-// caller sizing the merged ready set needs.
-func probeReadyWorkInTx(ctx context.Context, tx DBTX, filter types.WorkFilter, wantCollision bool) (*readyWorkProbe, error) {
+// It does not ask whether an ID is in both issues and wisps: a "no" takes a
+// scan of the whole wisps table (0.4 s at 19k wisps), and the overlap count a
+// caller sizing the merged set runs answers that over ready rows only.
+func probeReadyWorkInTx(ctx context.Context, tx DBTX, filter types.WorkFilter) (*readyWorkProbe, error) {
 	p := &readyWorkProbe{}
 	excludeDeferred := !filter.IncludeDeferred
 
@@ -67,7 +63,7 @@ func probeReadyWorkInTx(ctx context.Context, tx DBTX, filter types.WorkFilter, w
 	// hardcoded index is a fact read from the wrong column the first time a
 	// new one is inserted above it — and the fact being misread would be the
 	// ready predicate.
-	cols := make([]string, 0, 7) // the four unconditional facts plus the three conditional ones
+	cols := make([]string, 0, 6) // the four unconditional facts plus the two conditional ones
 	appendFact := func(sql string) int {
 		cols = append(cols, sql)
 		return len(cols) - 1
@@ -87,10 +83,6 @@ func probeReadyWorkInTx(ctx context.Context, tx DBTX, filter types.WorkFilter, w
 		iIssuesDeferred = appendFact("EXISTS (SELECT 1 FROM issues WHERE " + futureDeferredPredicate + ")")
 		iWispsDeferred = appendFact("EXISTS (SELECT 1 FROM wisps WHERE " + futureDeferredPredicate + ")")
 	}
-	iCollision := -1
-	if wantCollision {
-		iCollision = appendFact("EXISTS (SELECT 1 FROM issues JOIN wisps ON wisps.id = issues.id)")
-	}
 	flags := make([]bool, len(cols))
 	dest := make([]any, len(cols))
 	for i := range flags {
@@ -106,10 +98,6 @@ func probeReadyWorkInTx(ctx context.Context, tx DBTX, filter types.WorkFilter, w
 		p.wispDepsExist = true
 		if excludeDeferred {
 			hasDeferredParent = flags[iIssuesDeferred] || flags[iWispsDeferred]
-		}
-		if iCollision >= 0 {
-			// Without a wisp row there is nothing to collide with.
-			p.idCollision = p.wispsPresent && flags[iCollision]
 		}
 		if hasDeferredParent {
 			// Every table the child scan reads is known to exist, so its
@@ -127,9 +115,6 @@ func probeReadyWorkInTx(ctx context.Context, tx DBTX, filter types.WorkFilter, w
 		if err := p.probeTableByTableInTx(ctx, tx, excludeDeferred); err != nil {
 			return nil, err
 		}
-		// Not probed exactly; assume the worst so a total is never
-		// under-corrected.
-		p.idCollision = wantCollision && p.wispsPresent
 	default:
 		return nil, fmt.Errorf("ready probe: %w", err)
 	}
@@ -142,6 +127,11 @@ func probeReadyWorkInTx(ctx context.Context, tx DBTX, filter types.WorkFilter, w
 		}
 		p.inputs.ParentDescendantIDs = descendantIDs
 	}
+	activeStatuses, err := ReadyActiveStatusesInTx(ctx, tx, filter)
+	if err != nil {
+		return nil, err
+	}
+	p.inputs.ActiveCustomStatuses = activeStatuses
 	return p, nil
 }
 

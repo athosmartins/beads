@@ -50,6 +50,11 @@ func (r *issueSQLRepositoryImpl) buildReadyWorkPredicates(ctx context.Context, f
 		}
 		inputs.ParentDescendantIDs = descendantIDs
 	}
+	activeStatuses, asErr := issueops.ReadyActiveStatusesInTx(ctx, r.runner, filter)
+	if asErr != nil {
+		return nil, asErr
+	}
+	inputs.ActiveCustomStatuses = activeStatuses
 
 	tables = issueops.WithSessionNameColumn(ctx, r.runner, filter.MetadataFields, tables)
 	whereSQL, args, err := sqlbuild.BuildReadyWorkWhere(filter, tables, inputs)

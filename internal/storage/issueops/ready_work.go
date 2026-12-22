@@ -65,6 +65,11 @@ func buildReadyWorkPredicates(ctx context.Context, tx DBTX, filter types.WorkFil
 		}
 		inputs.ParentDescendantIDs = descendantIDs
 	}
+	activeStatuses, err := ReadyActiveStatusesInTx(ctx, tx, filter)
+	if err != nil {
+		return nil, err
+	}
+	inputs.ActiveCustomStatuses = activeStatuses
 	tables = WithSessionNameColumn(ctx, tx, filter.MetadataFields, tables)
 	staleIDs, err := queryIDs(ctx, tx, sqlbuild.StaleBlockedIDsSQL(tables))
 	if err != nil {
