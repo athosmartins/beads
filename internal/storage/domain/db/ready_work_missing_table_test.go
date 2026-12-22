@@ -13,7 +13,7 @@ func deferredParentProbeRegex(issueTable string) string {
 }
 
 func deferredEdgeRegex(e deferredParentEdge) string {
-	return `SELECT dep\.issue_id\s+FROM ` + e.depTable + ` dep\s+JOIN ` + e.issueTable +
+	return `SELECT /\*\+[^*]*\*/ dep\.issue_id\s+FROM ` + e.depTable + ` dep\s+JOIN ` + e.issueTable +
 		` parent ON parent\.id = dep\.` + e.targetCol
 }
 

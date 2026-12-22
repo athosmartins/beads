@@ -566,23 +566,6 @@ var (
 	deferredChildIssueTables = []string{"issues", "wisps"}
 )
 
-// deferredChildrenQuery selects the children, recorded in depTable, of parents
-// in issueTable whose defer_until is still in the future.
-func deferredChildrenQuery(depTable, issueTable string) string {
-	targetCol := "depends_on_issue_id"
-	if issueTable == "wisps" {
-		targetCol = "depends_on_wisp_id"
-	}
-	return fmt.Sprintf(`
-				SELECT dep.issue_id
-				FROM %s dep
-				JOIN %s parent ON parent.id = dep.%s
-				WHERE dep.type = 'parent-child'
-				  AND parent.defer_until IS NOT NULL
-				  AND parent.defer_until > UTC_TIMESTAMP()
-			`, depTable, issueTable, targetCol)
-}
-
 // getDeferredChildrenAllTablesInTx is getChildrenOfDeferredParentsInTx's
 // child scan for a database known to have the whole wisp plane: the four
 // dependency-table x parent-table legs go out as ONE statement (UNION ALL)
@@ -593,7 +576,7 @@ func getDeferredChildrenAllTablesInTx(ctx context.Context, tx DBTX) ([]string, e
 	legs := make([]string, 0, len(deferredChildDepTables)*len(deferredChildIssueTables))
 	for _, depTable := range deferredChildDepTables {
 		for _, issueTable := range deferredChildIssueTables {
-			legs = append(legs, deferredChildrenQuery(depTable, issueTable))
+			legs = append(legs, sqlbuild.DeferredChildrenSQL(depTable, issueTable))
 		}
 	}
 	rows, err := tx.QueryContext(ctx, strings.Join(legs, " UNION ALL "))
@@ -649,7 +632,7 @@ func getChildrenOfDeferredParentsInTx(ctx context.Context, tx DBTX) ([]string, e
 	var childIDs []string
 	for _, depTable := range deferredChildDepTables {
 		for _, issueTable := range deferredChildIssueTables {
-			rows, err := tx.QueryContext(ctx, deferredChildrenQuery(depTable, issueTable))
+			rows, err := tx.QueryContext(ctx, sqlbuild.DeferredChildrenSQL(depTable, issueTable))
 			if err != nil {
 				// This FROM names two tables at once, so the gate has to key on
 				// which one the driver reports missing. The wisp plane is the
