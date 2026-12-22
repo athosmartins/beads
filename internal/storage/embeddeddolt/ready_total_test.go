@@ -256,12 +256,15 @@ func TestReadyWorkStatementBudget(t *testing.T) {
 		{"issues_only/limit1", readyTotalWorld{}, 1, 3},
 		// probe + mega-query per family
 		{"wisps/limit0", readyTotalWorld{wisps: true}, 0, 3},
-		// probe + (ID page + hydration) per family
-		{"wisps/limit1", readyTotalWorld{wisps: true}, 1, 5},
+		// probe + (ID page + hydration) per family + the overlap count. The
+		// overlap runs whenever both families have ready rows: asking the probe
+		// whether any ID is in both tables saved this round trip but scanned
+		// every wisp (0.4 s at 19k).
+		{"wisps/limit1", readyTotalWorld{wisps: true}, 1, 6},
 		// + one statement for every deferred-parent child leg
 		{"wisps_deferred_parent/limit0", readyTotalWorld{wisps: true, deferredParent: true}, 0, 4},
-		{"wisps_deferred_parent/limit1", readyTotalWorld{wisps: true, deferredParent: true}, 1, 6},
-		// + the overlap count, only because an ID sits in both tables
+		{"wisps_deferred_parent/limit1", readyTotalWorld{wisps: true, deferredParent: true}, 1, 7},
+		// an ID in both tables costs no statement more
 		{"wisps_collision/limit1", readyTotalWorld{wisps: true, collision: true}, 1, 6},
 	}
 	for i, tc := range cases {
