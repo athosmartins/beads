@@ -99,15 +99,7 @@ func (r *issueSQLRepositoryImpl) anyFutureDeferredParent(ctx context.Context) (b
 func (r *issueSQLRepositoryImpl) descendantsOfFutureDeferredParents(ctx context.Context) ([]string, error) {
 	var childIDs []string
 	for _, e := range deferredParentEdges {
-		//nolint:gosec // G201: depTable/issueTable/targetCol are hardcoded.
-		q := fmt.Sprintf(`
-			SELECT dep.issue_id
-			FROM %s dep
-			JOIN %s parent ON parent.id = dep.%s
-			WHERE dep.type = 'parent-child'
-			  AND parent.defer_until IS NOT NULL
-			  AND parent.defer_until > UTC_TIMESTAMP()
-		`, e.depTable, e.issueTable, e.targetCol)
+		q := sqlbuild.DeferredChildrenSQL(e.depTable, e.issueTable)
 		rows, err := r.runner.QueryContext(ctx, q)
 		if err != nil {
 			// Each edge joins a dependency table to an issue table. Only one of
